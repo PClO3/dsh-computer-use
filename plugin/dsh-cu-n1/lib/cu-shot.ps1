@@ -20,7 +20,24 @@ param(
     [string]$ElementsPath = "",
     [switch]$NoCapture,
     [string]$Scope = "foreground",
-    [string]$Find = ""
+    [string]$Find = "",
+    # desktop 专用预算（见 cu-uia.ps1 里 Invoke-CuUiaEnumeration 的说明）；
+    # foreground / taskbar 不看这两个参数，行为与以前一致。
+    [int]$BudgetMs = 0,
+    [int]$WindowBudgetMs = 3000,
+    # 进度落盘（每个窗口开始枚举前追加一行）与"已知会卡"的窗口
+    # 任务单 09 · M8：跳过以**窗口**为单位（hwnd + pid + 标题），不再按进程整组跳。
+    [string]$ProgressPath = "",
+    [string]$SkipWindows = "",
+    [string]$SkipPids = "",
+    # 2026-12-01 UIA loop：网页正文（Text）与 offscreen 元素的可配置放行
+    [string]$OffscreenMode = "mark",
+    [int]$TextQuota = 20,
+    [int64]$WindowHwnd = 0,
+    [string]$StopOnMatch = "clickable",
+    # ★ P3 · M17 测试钩子（默认关）：模拟"取不到前台/任务栏根窗口"的退化路径，
+    #   用来验证退化后确实套上 desktop 的预算与按窗口跳过。产品路径不会传它。
+    [switch]$DegradeForTest
 )
 $ErrorActionPreference = "Stop"
 
@@ -51,8 +68,10 @@ if (-not $NoCapture) {
 }
 
 if ($ElementsPath -ne "") {
-    $enumMeta = Invoke-CuUiaEnumeration -ElementsPath $ElementsPath -Scope $Scope -Find $Find
+    $enumMeta = Invoke-CuUiaEnumeration -ElementsPath $ElementsPath -Scope $Scope -Find $Find -BudgetMs $BudgetMs -WindowBudgetMs $WindowBudgetMs -ProgressPath $ProgressPath -SkipWindows $SkipWindows -SkipPids $SkipPids -OffscreenMode $OffscreenMode -TextQuota $TextQuota -WindowHwnd $WindowHwnd -StopOnMatch $StopOnMatch -DegradeForTest:$DegradeForTest
     foreach ($k in $enumMeta.Keys) { $meta[$k] = $enumMeta[$k] }
 }
 
-Write-Output ($meta | ConvertTo-Json -Compress -Depth 3)
+# 深度提到 5：windowsNotScanned 是 [{name,pid,exe,why}] 的数组（任务单 06 · BUG-003），
+# Depth 3 会把数组里的元素压成字符串。
+Write-Output ($meta | ConvertTo-Json -Compress -Depth 5)

@@ -12,11 +12,12 @@
 #    "screenWidth":SW,"screenHeight":SH,"scale":S,"downsampled":bool}
 #
 # 降采样（第 4 个参数 maxWidth）：为什么必须在**这里**降，而不是交给下游 ——
-#   实测：harness 会把图投到"刚好用满 provider 单图
+#   实测（见 ROADMAP-VERIFY.md §2.1）：harness 会把图投到"刚好用满 provider 单图
 #   token 上限"的尺寸（DeepSeek 侧为 1024 token），**不主动降就一定吃满上限**。
-#   全屏原图（16:10 屏）→ 约 962 视觉 token；先降到 1024 宽（1024x640）→ 418 token（-57%）；
+#   2880x1800 全屏 → 962 视觉 token；先降到 1024 宽（1024x640）→ 418 token（-57%）；
 #   降到默认的 1280 宽（1280x800）→ 642 token（-33%）。
-#   ⚠️ 这些数字按**16:10 屏**算；换宽高比要重算（早期文档里的 340/-65% 是按 2:1 算的，已更正）。
+#   ⚠️ 这些数字按**本机 16:10 屏**算；换宽高比要重算（早期文档里的 340/-65% 是按 2:1 算的，
+#   见 ROADMAP-VERIFY.md §D3）。
 #   徽章先画后缩：缩完徽章会变小，所以徽章尺寸按缩放比反向放大，保证可读。
 import ctypes
 import ctypes.wintypes as wt
@@ -46,8 +47,17 @@ def draw_badges(img, elements, scale=1.0) -> int:
     except TypeError:
         font = ImageFont.load_default()
     n = 0
+    skipped = 0
     for el in elements:
-        x, y, i = int(el["x"]), int(el["y"]), int(el["i"])
+        # 2026-12-06（任务单 E）：没有可信坐标的元素**跳过，不要抛**。
+        # 以前这里直接 int(el["x"])：-Find 的视口外命中没有 x ⇒ KeyError 被外层
+        # except 吞掉 ⇒ badges=0、整张图退回普通截图（不画任何编号、也不报错）。
+        # 实测 12-03 的 9 次 som 里有 2 次就这样丢了整张图的徽章。
+        try:
+            x, y, i = int(el["x"]), int(el["y"]), int(el["i"])
+        except (KeyError, TypeError, ValueError):
+            skipped += 1
+            continue
         draw.ellipse([x - r - 1, y - r - 1, x + r + 1, y + r + 1], fill=(255, 255, 255))
         draw.ellipse([x - r, y - r, x + r, y + r], fill=(210, 35, 35))
         label = str(i)
